@@ -386,6 +386,25 @@ public class ProductionBitmapApiSourceTest {
     }
 
     @Test
+    public void reversePapersFollowTheirLogicalPagesAndAreRecycled() throws IOException {
+        String rendererSource = source("PageRenderer.java");
+        String surfaceSource = source("PageSurfaceView.java");
+        String put = methodBody(rendererSource, "void putPageReverses(");
+        assertTrue(put.contains("pageReverses.remove(entry.getKey())"));
+        assertTrue(put.contains("pageReverses.size() > MAX_PAGE_REVERSES"));
+        assertTrue(put.contains("bitmap.recycle()"));
+        assertTrue(methodBody(rendererSource, "private PlateTexture reverseTexture(")
+                .contains("pageReverses.get(page.getLogicalPageId())"));
+        assertTrue(methodBody(rendererSource, "public void onSurfaceCreated(")
+                .contains("pageReverses.clear()"));
+        assertTrue(rendererSource.contains("failure.capture(this::clearPageReverses)"));
+        assertTrue(methodBody(surfaceSource, "public void putPageReverses(")
+                .contains("queueEvent(() -> renderer.putPageReverses(owned))"));
+        assertTrue(methodBody(surfaceSource, "public void clearPageReverses(")
+                .contains("queueEvent(renderer::clearPageReverses)"));
+    }
+
+    @Test
     public void flowMaskRevealsOnlyTheMatchingBoundaryAndQueuesAheadOfReplacement()
             throws IOException {
         String rendererSource = source("PageRenderer.java");
@@ -400,6 +419,12 @@ public class ProductionBitmapApiSourceTest {
         assertTrue(setFlow.contains("requireMainThread()"));
         assertTrue(setFlow.contains("queueEvent("));
         assertTrue(setFlow.contains("requestRender()"));
+        // Paper highlights may multiply over the page; only a flow overlay ever does.
+        assertTrue(setFlow.contains("multiply,"));
+        assertTrue(rendererSource.contains("uniform float uOverlayMultiply;"));
+        assertTrue(rendererSource.contains(
+                "mix(base, mix(covered, multiplied, uOverlayMultiply), uHasOverlay)"));
+        assertTrue(applyFlow.contains("flow && overlayFlowMultiply ? 1f : 0f"));
     }
 
     private static String source(String fileName) throws IOException {
